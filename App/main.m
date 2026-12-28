@@ -5,6 +5,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <dlfcn.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 
 static NSString *const kHome = @"https://kfesta.vercel.app/tv";
 
@@ -45,6 +46,17 @@ static NSString *const kHome = @"https://kfesta.vercel.app/tv";
 }
 @end
 
+// A Apple TV reserva uma margem à volta da tela, e o YouTube empurra o vídeo para a direita essa medida.
+static UIEdgeInsets noInsets(id self, SEL _cmd) { return UIEdgeInsetsZero; }
+static Class withoutMargins(Class web) {
+    Class c = objc_allocateClassPair(web, "KaraokeWebView", 0);
+    if (!c) return NSClassFromString(@"KaraokeWebView") ?: web;
+    Method m = class_getInstanceMethod(UIView.class, @selector(safeAreaInsets));
+    class_addMethod(c, @selector(safeAreaInsets), (IMP)noInsets, method_getTypeEncoding(m));
+    objc_registerClassPair(c);
+    return c;
+}
+
 // Corre na página: leva o controle remoto aos botões que lá estão.
 static NSString *const kRemote = @""
 "(function(){if(window.kpTV)return;"
@@ -84,6 +96,7 @@ static NSString *const kRemote = @""
     NSLog(@"KP webkit=%d classe=%d tvOS=%@", lib != NULL, Web != nil, UIDevice.currentDevice.systemVersion);
     if (!Web || !Config) { _note.text = [NSString stringWithFormat:@"Este tvOS (%@) não deixou carregar o motor web.\nO experimento não funciona nesta versão.", UIDevice.currentDevice.systemVersion]; return; }
 
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"margens"]) Web = withoutMargins(Web);
     id config = [Config new];
     [self set:config sel:@"setAllowsInlineMediaPlayback:" to:1];
     [self set:config sel:@"setMediaTypesRequiringUserActionForPlayback:" to:0];
@@ -166,7 +179,7 @@ static NSString *const kRemote = @""
     });
     _probe = [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t) {
         self->_ticks += 5;
-        [self->_web evaluateJavaScript:@"(window.st?st():document.title+' | '+innerWidth+'x'+innerHeight+' | '+document.body.innerText.slice(0,200).replace(/\\n/g,' / '))+' | '+navigator.userAgent.slice(13,60)+' MSE='+!!(window.MediaSource||window.ManagedMediaSource)" completionHandler:^(id r, NSError *e) { NSLog(@"KP %ds %@ %@", self->_ticks, r, e ?: @""); }];
+        [self->_web evaluateJavaScript:@"(window.st?st():document.title+' | '+innerWidth+'x'+innerHeight+' | '+document.body.innerText.slice(0,200).replace(/\\n/g,' / '))+' | '+(function(){var d=document.createElement('div');d.style.cssText='position:fixed;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';document.body.appendChild(d);var m=getComputedStyle(d).padding;d.remove();return 'margens '+m})()+' MSE='+!!(window.MediaSource||window.ManagedMediaSource)" completionHandler:^(id r, NSError *e) { NSLog(@"KP %ds %@ %@", self->_ticks, r, e ?: @""); }];
     }];
 }
 @end
