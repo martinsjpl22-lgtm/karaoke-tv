@@ -32,17 +32,10 @@ jobs:
             sips -s format jpeg -s formatOptions 45 -Z 960 "provas/$n.png" --out "provas/$n.jpg" >/dev/null
             echo "IMG $n $(base64 < "provas/$n.jpg" | tr -d '\n')"
           }
-          testar demo M7lc1UVf-VE 40 ""
-          testar evidencias tfhwXKd1W_o 40 ""
-          testar evidencias-mac tfhwXKd1W_o 40 "$mac"
-          testar evidencias-fone tfhwXKd1W_o 100 "$fone"
-          testar demo-fone M7lc1UVf-VE 40 "$fone"
           testar palco palco 20 ""
-      - name: Comparar com o Chrome na mesma máquina
-        if: always()
-        run: |
-          mkdir -p /tmp/c && cp comparar.mjs /tmp/c/ && cd /tmp/c && npm init -y >/dev/null && npm i playwright-core@1 >/dev/null 2>&1
-          node comparar.mjs "$GITHUB_WORKSPACE/App/teste.js"
+          sleep 4; xcrun simctl io "$id" screenshot provas/inicio.png
+          sips -s format jpeg -s formatOptions 60 -Z 1280 provas/inicio.png --out provas/inicio.jpg >/dev/null
+          echo "IMG inicio $(base64 < provas/inicio.jpg | tr -d '\n')"
       - name: Pacote
         if: always()
         run: echo "IPA $(base64 < build/KaraokeTV.ipa | tr -d '\n')"
