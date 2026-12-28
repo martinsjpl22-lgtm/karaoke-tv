@@ -1,0 +1,31 @@
+name: Apple TV
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  compilar:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version && xcodebuild -showsdks | grep -i tvos
+      - run: ./build.sh appletvos
+      - uses: actions/upload-artifact@v4
+        with: { name: KaraokeTV-ipa, path: build/KaraokeTV.ipa }
+      - run: ./build.sh appletvsimulator
+      - name: Testar no simulador
+        run: |
+          xcrun simctl list runtimes | grep -i tvos
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'tvOS' in k for x in d[k] if '4K' in x['name']][-1])")
+          xcrun simctl bootstatus "$id" -b | tail -2
+          xcrun simctl install "$id" build/appletvsimulator/KaraokeTV.app
+          mkdir -p provas
+          for modo in mp4 d_sQIBh01GQ palco; do
+            xcrun simctl launch --console-pty "$id" app.kfesta.karaoketv -teste "$modo" > "provas/$modo.log" 2>&1 &
+            sleep $([ "$modo" = d_sQIBh01GQ ] && echo 110 || echo 40)
+            xcrun simctl io "$id" screenshot "provas/$modo.png" || true
+            xcrun simctl terminate "$id" app.kfesta.karaoketv || true
+            echo "== $modo"; grep KP "provas/$modo.log" | cut -c1-500 || tail -20 "provas/$modo.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: provas, path: provas }
