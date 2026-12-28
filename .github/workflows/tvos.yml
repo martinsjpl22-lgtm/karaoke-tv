@@ -3,7 +3,7 @@ on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   compilar:
-    strategy: { fail-fast: false, matrix: { maquina: [macos-26, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { maquina: [macos-26, macos-15, macos-14, macos-15-intel, macos-26-intel] } }
     runs-on: ${{ matrix.maquina }}
     timeout-minutes: 30
     steps:
