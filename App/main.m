@@ -154,16 +154,19 @@ static NSString *const kRemote = @""
 
 // ── Só para o simulador: -teste mp4 ou -teste ID_DO_YOUTUBE ──
 - (void)probe:(NSString *)mode {
+    NSString *ua = [NSUserDefaults.standardUserDefaults stringForKey:@"ua"];
+    SEL custom = NSSelectorFromString(@"setCustomUserAgent:");
+    if (ua.length && [_web respondsToSelector:custom]) ((void (*)(id, SEL, id))objc_msgSend)(_web, custom, ua);
     if ([mode isEqualToString:@"palco"]) [self load];
-    else {
-        NSString *body = [mode isEqualToString:@"mp4"]
-            ? @"<video id=v playsinline autoplay style='width:960px;height:540px' src='https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4' loop></video><script>v.onerror=function(){window.err=v.error&&v.error.code};window.st=function(){return JSON.stringify({t:v.currentTime,parado:v.paused,pronto:v.readyState,erro:window.err,largura:v.videoWidth,cheio:!!v.webkitDisplayingFullscreen})}</script>"
-            : [NSString stringWithFormat:@"<div id=p></div><script src='https://www.youtube.com/iframe_api'></script><script>var p,e=[],s;function onYouTubeIframeAPIReady(){p=new YT.Player('p',{width:960,height:540,videoId:'%@',playerVars:{controls:0,playsinline:1,origin:location.origin},events:{onReady:function(){p.playVideo()},onStateChange:function(x){s=x.data},onError:function(x){e.push(x.data)},onAutoplayBlocked:function(){e.push('bloqueado')}}})}window.st=function(){return JSON.stringify({t:p&&p.getCurrentTime?p.getCurrentTime():-1,estado:s,erros:e,mudo:p&&p.isMuted?p.isMuted():null})}</script>", mode];
-        [_web loadHTMLString:[NSString stringWithFormat:@"<meta name=viewport content='width=device-width'><meta name=referrer content='strict-origin-when-cross-origin'><body style='background:#160a36;color:#fff;font:40px sans-serif'>%@<p id=ua></p><script>ua.textContent=navigator.userAgent+' MSE='+!!(window.MediaSource||window.ManagedMediaSource)</script>", body] baseURL:[NSURL URLWithString:@"https://kfesta.vercel.app/"]];
-    }
+    else [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[@"https://kfesta.vercel.app/tv?yt=" stringByAppendingString:mode]]]];
+    if (![mode isEqualToString:@"palco"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        // Player oficial, na origem verdadeira do karaokê.
+        NSString *js = [NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"teste" ofType:@"js"] encoding:NSUTF8StringEncoding error:nil];
+        [self->_web evaluateJavaScript:[js stringByReplacingOccurrencesOfString:@"VIDEO" withString:mode] completionHandler:^(id r, NSError *e) { if (e) NSLog(@"KP erro teste %@", e); }];
+    });
     _probe = [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t) {
         self->_ticks += 5;
-        [self->_web evaluateJavaScript:@"(window.st?st():document.title+' | '+innerWidth+'x'+innerHeight+' | '+document.body.innerText.slice(0,200).replace(/\\n/g,' / '))+' | '+navigator.userAgent+' MSE='+!!(window.MediaSource||window.ManagedMediaSource)" completionHandler:^(id r, NSError *e) { NSLog(@"KP %ds %@ %@", self->_ticks, r, e ?: @""); }];
+        [self->_web evaluateJavaScript:@"(window.st?st():document.title+' | '+innerWidth+'x'+innerHeight+' | '+document.body.innerText.slice(0,200).replace(/\\n/g,' / '))+' | '+navigator.userAgent.slice(13,60)+' MSE='+!!(window.MediaSource||window.ManagedMediaSource)" completionHandler:^(id r, NSError *e) { NSLog(@"KP %ds %@ %@", self->_ticks, r, e ?: @""); }];
     }];
 }
 @end

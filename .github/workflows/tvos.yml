@@ -19,13 +19,33 @@ jobs:
           xcrun simctl bootstatus "$id" -b | tail -2
           xcrun simctl install "$id" build/appletvsimulator/KaraokeTV.app
           mkdir -p provas
-          for modo in mp4 d_sQIBh01GQ palco; do
-            xcrun simctl launch --console-pty "$id" app.kfesta.karaoketv -teste "$modo" > "provas/$modo.log" 2>&1 &
-            sleep $([ "$modo" = d_sQIBh01GQ ] && echo 110 || echo 40)
-            xcrun simctl io "$id" screenshot "provas/$modo.png" || true
+          fone="Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+          mac="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"
+          testar() { # nome vídeo segundos agente
+            if [ -n "$4" ]; then set -- "$1" "$2" "$3" -ua "$4"; else set -- "$1" "$2" "$3"; fi
+            n=$1; v=$2; t=$3; shift 3
+            xcrun simctl launch --console-pty "$id" app.kfesta.karaoketv -teste "$v" "$@" > "provas/$n.log" 2>&1 &
+            sleep "$t"
+            xcrun simctl io "$id" screenshot "provas/$n.png" >/dev/null 2>&1 || true
             xcrun simctl terminate "$id" app.kfesta.karaoketv || true
-            echo "== $modo"; grep KP "provas/$modo.log" | cut -c1-500 || tail -20 "provas/$modo.log"
-          done
+            echo "== $n"; grep KP "provas/$n.log" | cut -c1-420 | tail -7
+            sips -s format jpeg -s formatOptions 45 -Z 960 "provas/$n.png" --out "provas/$n.jpg" >/dev/null
+            echo "IMG $n $(base64 < "provas/$n.jpg" | tr -d '\n')"
+          }
+          testar demo M7lc1UVf-VE 40 ""
+          testar evidencias tfhwXKd1W_o 40 ""
+          testar evidencias-mac tfhwXKd1W_o 40 "$mac"
+          testar evidencias-fone tfhwXKd1W_o 100 "$fone"
+          testar demo-fone M7lc1UVf-VE 40 "$fone"
+          testar palco palco 20 ""
+      - name: Comparar com o Chrome na mesma máquina
+        if: always()
+        run: |
+          mkdir -p /tmp/c && cp comparar.mjs /tmp/c/ && cd /tmp/c && npm init -y >/dev/null && npm i playwright-core@1 >/dev/null 2>&1
+          node comparar.mjs "$GITHUB_WORKSPACE/App/teste.js"
+      - name: Pacote
+        if: always()
+        run: echo "IPA $(base64 < build/KaraokeTV.ipa | tr -d '\n')"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: provas, path: provas }
