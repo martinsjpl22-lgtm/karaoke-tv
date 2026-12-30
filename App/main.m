@@ -20,7 +20,7 @@ static NSString *const kHome = @"https://kfesta.vercel.app/tv";
 
 @interface StageController : UIViewController
 - (void)key:(NSString *)name;
-- (BOOL)back;
+- (void)back;
 @end
 
 /// O controle remoto chega aqui antes de qualquer outra vista.
@@ -31,7 +31,7 @@ static NSString *const kHome = @"https://kfesta.vercel.app/tv";
     StageController *stage = (StageController *)self.rootViewController;
     if (event.type != UIEventTypePresses || stage.presentedViewController) { [super sendEvent:event]; return; }
     for (UIPress *p in ((UIPressesEvent *)event).allPresses) {
-        if (p.type == UIPressTypeMenu) { if (p.phase == UIPressPhaseBegan && ![stage back]) exit(0); continue; }
+        if (p.type == UIPressTypeMenu) { if (p.phase == UIPressPhaseBegan) [stage back]; continue; }
         if (p.phase != UIPressPhaseBegan) continue;
         switch (p.type) {
             case UIPressTypeUpArrow: [stage key:@"up"]; break;
@@ -80,7 +80,7 @@ static NSString *const kRemote = @""
 "type:function(v){var e=cur||document.activeElement;if(!e)return;var p=Object.getOwnPropertyDescriptor(e.tagName==='INPUT'?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,'value');p.set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));setTimeout(function(){move('down')},80)},"
 "back:function(){var d=document.querySelectorAll('[role=dialog]');if(d.length){var b=d[d.length-1].querySelector('[aria-label=Fechar]');if(b){b.click();return 1}}return 0}}})();";
 
-@implementation StageController { UIView<WebLike> *_web; UILabel *_note; BOOL _dialog; NSTimer *_probe; int _ticks; }
+@implementation StageController { UIView<WebLike> *_web; UILabel *_note; BOOL _dialog; NSTimer *_probe, *_keep; int _ticks; UILabel *_bye; NSDate *_asked; }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -101,6 +101,7 @@ static NSString *const kRemote = @""
     [self set:config sel:@"setAllowsInlineMediaPlayback:" to:1];
     [self set:config sel:@"setMediaTypesRequiringUserActionForPlayback:" to:0];
     [self set:config sel:@"setAllowsPictureInPictureMediaPlayback:" to:0];
+    [self restoreInto:config];
     _web = ((id (*)(id, SEL, CGRect, id))objc_msgSend)([Web alloc], NSSelectorFromString(@"initWithFrame:configuration:"), UIScreen.mainScreen.bounds, config);
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _web.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
@@ -116,6 +117,8 @@ static NSString *const kRemote = @""
         g.direction = 1 << i; g.name = names[i]; g.allowedTouchTypes = @[@(UITouchTypeIndirect)];
         [self.view addGestureRecognizer:g];
     }
+    _keep = [NSTimer scheduledTimerWithTimeInterval:5 repeats:YES block:^(NSTimer *t) { [self remember:nil]; }];
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { [self remember:nil]; }];
     NSString *mode = [NSUserDefaults.standardUserDefaults stringForKey:@"teste"];
     if (mode.length) [self probe:mode]; else [self load];
 }
@@ -126,6 +129,25 @@ static NSString *const kRemote = @""
     if (!has) return;
     if ([name containsString:@"mediaTypes"] || [name containsString:@"MediaTypes"]) ((void (*)(id, SEL, NSUInteger))objc_msgSend)(o, s, v);
     else ((void (*)(id, SEL, BOOL))objc_msgSend)(o, s, v != 0);
+}
+/// O tvOS não guarda os dados da página ao fechar o app. Ficam nas preferências, para a TV voltar à mesma festa.
+static NSString *const kSaved = @"pagina";
+- (void)remember:(void (^)(void))done {
+    [_web evaluateJavaScript:@"(function(){if(location.host!=='kfesta.vercel.app')return'';var l={};for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);l[k]=localStorage.getItem(k)}return JSON.stringify({l:l,p:sessionStorage.getItem('kp-pos')})})()" completionHandler:^(id r, NSError *e) {
+        if ([r isKindOfClass:NSString.class] && [r length] && [r length] < 200000) [NSUserDefaults.standardUserDefaults setObject:r forKey:kSaved];
+        if (done) done();
+    }];
+}
+- (void)restoreInto:(id)config {
+    NSString *saved = [NSUserDefaults.standardUserDefaults stringForKey:kSaved];
+    Class Script = NSClassFromString(@"WKUserScript");
+    SEL make = NSSelectorFromString(@"initWithSource:injectionTime:forMainFrameOnly:");
+    if (!saved.length || ![Script instancesRespondToSelector:make]) return;
+    // Só na primeira página de cada abertura, e só no endereço do karaokê.
+    NSString *js = [NSString stringWithFormat:@"(function(d){try{if(location.host!=='kfesta.vercel.app'||sessionStorage.getItem('kp-tv'))return;sessionStorage.setItem('kp-tv','1');for(var k in d.l)localStorage.setItem(k,d.l[k]);if(d.p)sessionStorage.setItem('kp-pos',d.p)}catch(e){}})(%@);", saved];
+    id script = ((id (*)(id, SEL, id, NSInteger, BOOL))objc_msgSend)([Script alloc], make, js, 0, YES);
+    id box = [config valueForKey:@"userContentController"];
+    ((void (*)(id, SEL, id))objc_msgSend)(box, NSSelectorFromString(@"addUserScript:"), script);
 }
 - (void)load { [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:kHome]]]; }
 
@@ -146,11 +168,24 @@ static NSString *const kRemote = @""
         [self->_web evaluateJavaScript:@"document.querySelectorAll('[role=dialog] [aria-label=Fechar]').length>0" completionHandler:^(id d, NSError *x) { self->_dialog = [d boolValue]; }];
     }];
 }
-/// Voltar fecha o que estiver aberto; sem nada aberto, sai do app.
-- (BOOL)back {
-    if (!_dialog) return NO;
-    _dialog = NO; [_web evaluateJavaScript:@"kpTV.back()" completionHandler:nil];
-    return YES;
+/// Voltar fecha o que estiver aberto; sem nada aberto, só sai à segunda vez.
+- (void)back {
+    if (_dialog) { _dialog = NO; [_web evaluateJavaScript:@"kpTV.back()" completionHandler:nil]; return; }
+    if (_asked && -_asked.timeIntervalSinceNow < 3) {
+        [self remember:^{ exit(0); }];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); }); // se a página não responder
+        return;
+    }
+    _asked = [NSDate date];
+    if (!_bye) {
+        CGSize s = self.view.bounds.size;
+        _bye = [[UILabel alloc] initWithFrame:CGRectMake((s.width - 900) / 2, s.height - 190, 900, 100)];
+        _bye.text = @"Aperte de novo para fechar"; _bye.textAlignment = NSTextAlignmentCenter; _bye.textColor = UIColor.whiteColor;
+        _bye.font = [UIFont systemFontOfSize:40 weight:UIFontWeightSemibold]; _bye.backgroundColor = [UIColor colorWithWhite:0 alpha:.85];
+        _bye.layer.cornerRadius = 50; _bye.clipsToBounds = YES; [self.view addSubview:_bye];
+    }
+    _bye.hidden = NO; [self.view bringSubviewToFront:_bye];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (-self->_asked.timeIntervalSinceNow >= 2.9) self->_bye.hidden = YES; });
 }
 /// O teclado da Apple TV, para escrever nos campos da página.
 - (void)ask:(NSDictionary *)field {
@@ -172,6 +207,9 @@ static NSString *const kRemote = @""
     if (ua.length && [_web respondsToSelector:custom]) ((void (*)(id, SEL, id))objc_msgSend)(_web, custom, ua);
     if ([mode isEqualToString:@"palco"]) [self load];
     else [_web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[@"https://kfesta.vercel.app/tv?yt=" stringByAppendingString:mode]]]];
+    NSString *js = [NSUserDefaults.standardUserDefaults stringForKey:@"js"];
+    if (js.length) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self->_web evaluateJavaScript:js completionHandler:^(id r, NSError *e) { NSLog(@"KP js=%@ %@", r, e ?: @""); }]; });
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"voltar"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 19 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self back]; });
     if (![mode isEqualToString:@"palco"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         // Player oficial, na origem verdadeira do karaokê.
         NSString *js = [NSString stringWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"teste" ofType:@"js"] encoding:NSUTF8StringEncoding error:nil];

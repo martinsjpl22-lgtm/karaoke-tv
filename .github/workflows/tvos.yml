@@ -35,6 +35,12 @@ jobs:
           }
           xcrun simctl launch --console-pty "$id" app.kfesta.karaoketv -teste palco -margens YES > provas/antes.log 2>&1 & sleep 20; xcrun simctl terminate "$id" app.kfesta.karaoketv || true; echo "== antes"; grep KP provas/antes.log | tail -1
           testar palco palco 25 ""
+          # A festa tem de sobreviver a fechar o app, mesmo que o tvOS apague os dados da página
+          xcrun simctl launch --console-pty "$id" app.kfesta.karaoketv -teste palco -js "localStorage.setItem('kp-prova','ficou');'ok'" > provas/grava.log 2>&1 & sleep 26; xcrun simctl terminate "$id" app.kfesta.karaoketv || true; grep "KP js" provas/grava.log
+          dados=$(xcrun simctl get_app_container "$id" app.kfesta.karaoketv data); rm -rf "$dados/Library/WebKit" "$dados/Library/Caches"
+          xcrun simctl launch --console-pty "$id" app.kfesta.karaoketv -teste palco -voltar YES -js "'lido:'+localStorage.getItem('kp-prova')" > provas/le.log 2>&1 & sleep 20.5
+          xcrun simctl io "$id" screenshot provas/sair.png; xcrun simctl terminate "$id" app.kfesta.karaoketv || true; grep "KP js" provas/le.log; grep -q "lido:ficou" provas/le.log
+          sips -s format jpeg -s formatOptions 45 -Z 960 provas/sair.png --out provas/sair.jpg >/dev/null; echo "IMG sair $(base64 < provas/sair.jpg | tr -d '\n')"
           sleep 4; xcrun simctl io "$id" screenshot provas/inicio.png
           sips -s format jpeg -s formatOptions 60 -Z 1280 provas/inicio.png --out provas/inicio.jpg >/dev/null
           echo "IMG inicio $(base64 < provas/inicio.jpg | tr -d '\n')"
